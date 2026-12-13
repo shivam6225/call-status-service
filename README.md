@@ -138,10 +138,25 @@ docker compose run --rm --no-deps \
 
 ---
 
-## What We'd Do With Extra Time
+## Known Gaps & Trade-offs
 
-- **Webhook signature verification:** Verify provider-specific HMAC signatures/headers per `{provider}` route.
-- **Provider status normalization:** Add adapter mappings for provider-specific statuses (e.g., Twilio `busy` / `no-answer` -> `failed`).
-- **Event history endpoint:** Expose `GET /providers/{provider}/calls/{call_id}/events` for call timeline inspection.
-- **High-throughput buffering & metrics:** Add JSON log formatting for log aggregators, Prometheus counters (`applied`, `recorded_not_current`, `duplicate`, `conflict`), and optional queue ingestion while retaining the same idempotent DB convergence guarantees.
-- **Data retention:** Partition `call_events` by `received_at` for long-term archival.
+- **Ordering rule may not match provider truth:** Ranking via `(status_rank, event_timestamp, event_id)` is a deterministic heuristic—clock skew across provider webhooks, equal-rank terminal conflicts (`completed` vs `failed`), or provider-specific transition rules can differ from a provider's internal source of truth.
+- **Missing events cannot be fixed by ordering:** Ordering ensures convergence across events that arrive, but if a webhook (e.g., the final `completed` event) is dropped permanently, the call remains at the highest status received until reconciled.
+- **PostgreSQL is on the webhook critical path:** Each webhook synchronously runs a database transaction (`INSERT` + `SELECT ... FOR UPDATE` + `UPDATE`) before responding, so DB lock contention or latency directly impacts webhook response times.
+- **Security is provider-specific and omitted:** Signature verification, replay-window checks, and read-API authentication vary by provider and are not enforced in this version.
+- **Policy changes require a projection rebuild:** Keeping `status_rank` out of the database avoids migrations, but changing ranking rules only affects newly arriving events unless existing `calls.winning_event_id` pointers are recomputed from `call_events`.
+- **Metadata is not aggregated:** `GET /providers/{provider}/calls/{call_id}` returns only the winning event's `metadata` rather than merging metadata fields emitted across earlier lifecycle events.
+
+---
+
+## What I Would Do With Extra Time
+
+- **Authentication & authorization (per-provider verification):** Verify provider-specific HMAC webhook signatures and signing headers per `{provider}` route (using provider secrets/configs), alongside API key or JWT authz on call-query endpoints.
+- **Event history endpoint:** Expose `GET /providers/{provider}/calls/{call_id}/events` (with pagination) to inspect the full immutable event timeline behind a call's resolved state.
+- **Provider-specific sequence/version support:** Incorporate monotonic sequence numbers or event version fields where providers supply them (falling back to `(status_rank, event_timestamp, event_id)` when absent) for even stronger ordering guarantees.
+- **Reconcile against provider APIs:** Add a periodic background reconciliation job to poll provider REST APIs for calls stuck in non-terminal states (`initiated`, `ringing`, `in-progress`) past expected thresholds when webhooks are dropped permanently.
+- **Durable conflict investigation workflows:** Persist conflicting `409` payloads (same `(provider, event_id)` with mismatched fields) into a dedicated quarantine/audit table with alerting so operators can inspect provider bugs or ID-reuse incidents without blocking live ingestion.
+- **Load testing and database tuning:** Benchmark concurrent webhook bursts (e.g., Locust/k6) against PostgreSQL to tune connection pool sizing, fillfactor/autovacuum on `calls`, and index coverage under realistic lock contention.
+- **Explicit retention, archival, and deduplication policies:** Partition `call_events` by time for cold archival, and define explicit deduplication windows so `call_events` can be pruned/archived safely without losing recent replay protection.
+- **Backup and restore checks and richer monitoring:** Automate pg_dump/PITR restore drills alongside Prometheus metrics (`applied`, `recorded_not_current`, `duplicate`, `conflict`, DB lock wait/latency histograms), structured JSON logs, and SLO alerts.
+- **Queue only if measured traffic or provider ack deadlines justify it:** Keep synchronous single-transaction ingestion while latency and throughput fit DB capacity; introduce an async buffer (SQS/Kafka + worker) only if burst volume or tight provider webhook timeout budgets require decoupling ingestion from DB writes, keeping the same idempotent convergence logic in the consumer.
