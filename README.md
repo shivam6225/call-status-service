@@ -108,18 +108,19 @@ Returns `404 Not Found` if no events exist for `(provider, call_id)`.
 
 ## Project Structure
 
-```text
-src/call_status_service/
-├── main.py                  # FastAPI app factory & connection pool lifespan
-├── config.py                # Environment settings
-├── db.py                    # Async PostgreSQL pool & health check
-├── migrate.py               # Idempotent SQL migration runner
-├── domain.py                # Status enum, STATUS_RANK, IngestResult, outranks()
-├── models/                  # Pydantic request/response schemas (events, calls, health)
-├── dependencies/            # FastAPI Depends() providers & path param validators
-├── services/                # CallService orchestration & CallRepository SQL transactions
-└── routers/                 # HTTP route handlers (events, calls, health)
-```
+| Path | Responsibility |
+| :--- | :--- |
+| `migrations/001_init.sql` | PostgreSQL schema (`call_events`, `calls`) |
+| `src/call_status_service/main.py` | FastAPI app factory, logging setup, request middleware, pool lifespan |
+| `src/call_status_service/config.py` | Environment configuration (`DATABASE_URL`, `LOG_LEVEL`, `LOG_FILE`, pool sizing) |
+| `src/call_status_service/core/` | Infrastructure (`db.py` async pool & health check, `logging_config.py` stdout + rotating `logs/app.log`) |
+| `src/call_status_service/migrate.py` | Idempotent SQL migration runner |
+| `src/call_status_service/domain.py` | `CallStatus`, `STATUS_RANK`, `IngestResult`, and `outranks()` |
+| `src/call_status_service/models/` | Pydantic request/response schemas (`events`, `calls`, `health`) |
+| `src/call_status_service/dependencies/` | FastAPI `Depends()` providers & path parameter validators |
+| `src/call_status_service/services/` | `CallService` orchestration & `CallRepository` SQL transactions |
+| `src/call_status_service/routers/` | HTTP route handlers (`events`, `calls`, `health`) |
+| `tests/` | Unit tests & PostgreSQL integration/concurrency tests |
 
 ---
 
@@ -142,5 +143,5 @@ docker compose run --rm --no-deps \
 - **Webhook signature verification:** Verify provider-specific HMAC signatures/headers per `{provider}` route.
 - **Provider status normalization:** Add adapter mappings for provider-specific statuses (e.g., Twilio `busy` / `no-answer` -> `failed`).
 - **Event history endpoint:** Expose `GET /providers/{provider}/calls/{call_id}/events` for call timeline inspection.
-- **High-throughput buffering & observability:** Add structured JSON logs, Prometheus counters (`applied`, `recorded_not_current`, `duplicate`, `conflict`), and optional queue ingestion while retaining the same idempotent DB convergence guarantees.
+- **High-throughput buffering & metrics:** Add JSON log formatting for log aggregators, Prometheus counters (`applied`, `recorded_not_current`, `duplicate`, `conflict`), and optional queue ingestion while retaining the same idempotent DB convergence guarantees.
 - **Data retention:** Partition `call_events` by `received_at` for long-term archival.

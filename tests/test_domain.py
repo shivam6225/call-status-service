@@ -1,8 +1,11 @@
 from datetime import datetime, timedelta, timezone
+import logging
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+from call_status_service.core import configure_logging
 from call_status_service.domain import CallStatus, outranks
 from call_status_service.models import WebhookEventIn
 
@@ -78,3 +81,16 @@ def test_schema_normalizes_timezone_and_rejects_invalid_inputs() -> None:
             status="ringing",
             timestamp="2024-01-15T10:00:00",  # naive datetime
         )
+
+
+def test_configure_logging_writes_to_file(tmp_path: Path) -> None:
+    log_path = tmp_path / "nested" / "app.log"
+    configure_logging(level="INFO", log_file=str(log_path))
+
+    test_logger = logging.getLogger("call_status_service.test")
+    test_logger.info("file logging check")
+    for handler in logging.getLogger("call_status_service").handlers:
+        handler.flush()
+
+    assert log_path.exists()
+    assert "file logging check" in log_path.read_text(encoding="utf-8")

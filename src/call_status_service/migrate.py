@@ -1,9 +1,13 @@
+import logging
 from pathlib import Path
 import time
 
 import psycopg
 
 from call_status_service.config import Settings
+from call_status_service.core import configure_logging
+
+logger = logging.getLogger(__name__)
 
 def _resolve_migrations_dir() -> Path:
     packaged = Path(__file__).resolve().parent / "migrations"
@@ -51,9 +55,12 @@ def apply_migrations(
                         (sql_file.name,),
                     )
                     applied_now.append(sql_file.name)
+                    logger.info("Applied migration %s", sql_file.name)
     finally:
         conn.close()
 
+    if not applied_now:
+        logger.info("Database schema is already up to date")
     return applied_now
 
 
@@ -70,6 +77,12 @@ def _connect_with_retry(
             last_error = exc
             if attempt == max_attempts:
                 break
+            logger.warning(
+                "Database connection attempt %d/%d failed; retrying in %.1fs",
+                attempt,
+                max_attempts,
+                retry_delay_seconds,
+            )
             time.sleep(retry_delay_seconds)
     assert last_error is not None
     raise last_error
@@ -77,4 +90,5 @@ def _connect_with_retry(
 
 if __name__ == "__main__":
     settings = Settings()
+    configure_logging(settings.log_level, settings.log_file)
     apply_migrations(settings.database_url)

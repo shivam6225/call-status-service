@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, status
 
-from call_status_service.db import check_db_health
+from call_status_service.core import check_db_health
 from call_status_service.dependencies import DbPoolDep
 from call_status_service.models import HealthOut
 

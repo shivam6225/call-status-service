@@ -1,4 +1,8 @@
+import logging
+
 from psycopg_pool import AsyncConnectionPool
+
+logger = logging.getLogger(__name__)
 
 
 def create_pool(database_url: str, min_size: int = 2, max_size: int = 10) -> AsyncConnectionPool:
@@ -20,4 +24,5 @@ async def check_db_health(pool: AsyncConnectionPool) -> bool:
                 row = await cur.fetchone()
                 return row is not None and row[0] == 1
     except Exception:
+        logger.warning("Database health check failed", exc_info=True)
         return False

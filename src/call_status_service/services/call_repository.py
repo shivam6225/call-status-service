@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import logging
 from typing import Any
 
 from psycopg import AsyncConnection
@@ -7,6 +8,8 @@ from psycopg.types.json import Jsonb
 
 from call_status_service.domain import CallStatus, IngestResult, outranks
 from call_status_service.models import CallStateOut, WebhookEventIn
+
+logger = logging.getLogger(__name__)
 
 
 class DuplicateConflictError(Exception):
@@ -126,6 +129,13 @@ class CallRepository:
             and existing["metadata"] == event.metadata
         )
         if not matches:
+            logger.warning(
+                "Conflicting duplicate webhook provider=%s event_id=%s incoming_call_id=%s existing_call_id=%s",
+                provider,
+                event.event_id,
+                event.call_id,
+                existing["call_id"],
+            )
             raise DuplicateConflictError(
                 f"event_id '{event.event_id}' already exists for provider '{provider}' with different payload"
             )

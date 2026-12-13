@@ -39,7 +39,9 @@ def clean_tables(database_url: str) -> None:
 
 @pytest.fixture
 async def client(database_url: str, clean_tables: None) -> AsyncIterator[httpx.AsyncClient]:
-    app = create_app(Settings(database_url=database_url, pool_min_size=1, pool_max_size=10))
+    app = create_app(
+        Settings(database_url=database_url, pool_min_size=1, pool_max_size=10, log_file="")
+    )
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
